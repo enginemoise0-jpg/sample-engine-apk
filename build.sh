@@ -6,13 +6,30 @@ INPUT_ZIP="${1:-}"
 OUT_APK="${2:-$SCRIPT_DIR/out/app.apk}"
 
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-PLATFORM_DIR="$(find "$SDK_ROOT/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' | sort -V | tail -n 1)"
+BT_VER="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | awk -F. '$1 <= 35' | sort -V | tail -n 1 || true)"
+if [ -z "$BT_VER" ]; then
+  BT_VER="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+fi
+BUILD_TOOLS="$SDK_ROOT/build-tools/$BT_VER"
+
+COMPILE_SDK="$(find "$SDK_ROOT/platforms" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sed -n 's/^android-\([0-9][0-9]*\)$/\1/p' | awk '$1 <= 35' | sort -n | tail -n 1 || true)"
+if [ -z "$COMPILE_SDK" ]; then
+  COMPILE_SDK="$(find "$SDK_ROOT/platforms" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sed -n 's/^android-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1 || true)"
+fi
+PLATFORM_DIR="$SDK_ROOT/platforms/android-$COMPILE_SDK"
 ANDROID_JAR="$PLATFORM_DIR/android.jar"
-COMPILE_SDK="$(basename "$PLATFORM_DIR" | sed 's/^android-//')"
 TARGET_SDK="$COMPILE_SDK"
 if [ "$TARGET_SDK" -gt 35 ]; then TARGET_SDK=35; fi
 
+echo "Available build-tools:"
+ls -1 "$SDK_ROOT/build-tools"
+echo "Available platforms:"
+ls -1 "$SDK_ROOT/platforms"
+echo "Selected build-tools=$BT_VER compileSdk=$COMPILE_SDK targetSdk=$TARGET_SDK"
+
+[[ -n "$BT_VER" ]]
+[[ "$COMPILE_SDK" =~ ^[0-9]+$ ]]
+[[ "$TARGET_SDK" =~ ^[0-9]+$ ]]
 test -f "$ANDROID_JAR"
 test -x "$BUILD_TOOLS/aapt2"
 test -x "$BUILD_TOOLS/d8"
@@ -233,5 +250,9 @@ else
     "$WORK/aligned.apk"
 fi
 
-"$BUILD_TOOLS/apksigner" verify "$OUT_APK"
+"$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+BADGING="$("$BUILD_TOOLS/aapt2" dump badging "$OUT_APK")"
+echo "$BADGING" | head -n 15
+echo "$BADGING" | grep -q "targetSdkVersion:'$TARGET_SDK'"
+"$BUILD_TOOLS/zipalign" -c -v 4 "$OUT_APK"
 ls -lh "$OUT_APK"
